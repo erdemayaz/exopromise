@@ -1,9 +1,6 @@
 "use strict";
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
     var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
     if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
@@ -19,11 +16,27 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ExopromiseController = void 0;
 const common_1 = require("@nestjs/common");
+const core_1 = require("@nestjs/core");
 const exopromise_decorator_1 = require("./exopromise.decorator");
 let ExopromiseController = class ExopromiseController {
+    constructor(moduleRef) {
+        this.moduleRef = moduleRef;
+    }
     apply(body) {
-        const { key, args } = body;
-        return exopromise_decorator_1.AsyncFunctions[key].call(this, ...Object.values(args));
+        if (!body || typeof body.key !== 'string') {
+            throw new common_1.BadRequestException('Invalid exopromise payload: missing key');
+        }
+        const entry = exopromise_decorator_1.AsyncFunctions[body.key];
+        if (!entry) {
+            throw new common_1.NotFoundException(`Exopromise handler not found: ${body.key}`);
+        }
+        const instance = this.moduleRef.get(entry.target, { strict: false });
+        const resolvedArgs = Array.isArray(body.args)
+            ? body.args
+            : body.args && typeof body.args === 'object'
+                ? Object.values(body.args)
+                : [];
+        return entry.method.apply(instance, resolvedArgs);
     }
 };
 exports.ExopromiseController = ExopromiseController;
@@ -35,5 +48,6 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], ExopromiseController.prototype, "apply", null);
 exports.ExopromiseController = ExopromiseController = __decorate([
-    (0, common_1.Controller)('exopromise')
+    (0, common_1.Controller)('exopromise'),
+    __metadata("design:paramtypes", [core_1.ModuleRef])
 ], ExopromiseController);
