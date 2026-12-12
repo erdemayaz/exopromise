@@ -12,6 +12,13 @@ The problem of load distribution can be solved with multiple threads, but for sy
 
 Note: Not suitable for singleton systems.
 
+## Requirements & Notes
+
+- **Node.js `>= 18`** (uses built-in `fetch`) and NestJS `^11.1.3` (`@nestjs/common`, `@nestjs/core`).
+- **Singleton providers:** Decorated methods must belong to NestJS singleton providers (default scope). Request-scoped providers are not supported.
+- **JSON serialization:** Method arguments and return values are transferred over HTTP as JSON, so non-JSON types (`Date`, `Buffer`, `Map`, `Set`, class instances) are serialized as plain JSON values.
+- **Endpoint security:** `ExopromiseModule` exposes `POST /exopromise`. In public-facing deployments, restrict `/exopromise` at your API gateway or reverse proxy so only internal/load-balanced traffic can reach it.
+
 ## Usage
 Import ExopromiseModule into the AppModule;
 ```ts
