@@ -35,6 +35,20 @@ class SampleService {
   async doVoid(value: string): Promise<void> {
     this.lastVoidArg = value;
   }
+
+  @Exopromise()
+  async echoComplex(
+    flag: boolean,
+    count: number,
+    meta: { tags: string[] } | null,
+  ): Promise<{ flag: boolean; count: number; meta: { tags: string[] } | null; prefix: string }> {
+    return { flag, count, meta, prefix: this.helper.getPrefix() };
+  }
+
+  @Exopromise()
+  async failWithError(): Promise<void> {
+    throw new Error('boom');
+  }
 }
 
 @Module({
@@ -123,6 +137,97 @@ describe('Exopromise', () => {
     } finally {
       EXOPROMISE_OPTIONS.baseUrl = previousBaseUrl;
       await new Promise<void>((resolve) => plainServer.close(() => resolve()));
+    }
+  });
+
+  it('routes execution across two independent NestJS instances', async () => {
+    const previousBaseUrl = EXOPROMISE_OPTIONS.baseUrl;
+
+    @Module({
+      imports: [ExopromiseModule.register({ baseUrl: 'http://127.0.0.1:0' })],
+      providers: [
+        {
+          provide: HelperService,
+          useValue: { getPrefix: () => 'instance-b' },
+        },
+        SampleService,
+      ],
+    })
+    class InstanceBModule {}
+
+    const appB = await NestFactory.create(InstanceBModule, { logger: false });
+    await appB.listen(0, '127.0.0.1');
+    const urlB = await appB.getUrl();
+
+    EXOPROMISE_OPTIONS.baseUrl = urlB;
+    try {
+      const result = await sampleService.compute(3, 4);
+      assert.equal(result, 'instance-b:7');
+    } finally {
+      EXOPROMISE_OPTIONS.baseUrl = previousBaseUrl;
+      await appB.close();
+    }
+  });
+
+  it('handles concurrent Promise.all calls without mixing arguments or results', async () => {
+    const results = await Promise.all([
+      sampleService.compute(1, 2),
+      sampleService.compute(10, 20),
+      sampleService.compute(100, 200),
+    ]);
+    assert.deepEqual(results, ['exo:3', 'exo:30', 'exo:300']);
+  });
+
+  it('propagates errors thrown inside decorated methods', async () => {
+    await assert.rejects(
+      () => sampleService.failWithError(),
+      /failWithError: Internal Server Error/,
+    );
+  });
+
+  it('handles complex arguments and object/missing args payloads', async () => {
+    const res1 = await sampleService.echoComplex(true, 42, { tags: ['a', 'b'] });
+    assert.deepEqual(res1, {
+      flag: true,
+      count: 42,
+      meta: { tags: ['a', 'b'] },
+      prefix: 'exo',
+    });
+
+    const res2 = await sampleService.echoComplex(false, 0, null);
+    assert.deepEqual(res2, {
+      flag: false,
+      count: 0,
+      meta: null,
+      prefix: 'exo',
+    });
+
+    const objArgsRes = await fetch(`${baseUrl}/exopromise`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        key: 'SampleService.compute',
+        args: { '0': 5, '1': 6 },
+      }),
+    });
+    assert.equal(objArgsRes.status, 201);
+    assert.equal(await objArgsRes.text(), 'exo:11');
+
+    const noArgsRes = await fetch(`${baseUrl}/exopromise`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: 'SampleService.doVoid' }),
+    });
+    assert.equal(noArgsRes.status, 201);
+  });
+
+  it('updates EXOPROMISE_OPTIONS when ExopromiseModule.register is called', () => {
+    const previousBaseUrl = EXOPROMISE_OPTIONS.baseUrl;
+    try {
+      ExopromiseModule.register({ baseUrl: 'http://example.test:4000' });
+      assert.equal(EXOPROMISE_OPTIONS.baseUrl, 'http://example.test:4000');
+    } finally {
+      EXOPROMISE_OPTIONS.baseUrl = previousBaseUrl;
     }
   });
 });
